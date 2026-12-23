@@ -1,4 +1,5 @@
 import { createServer } from 'node:http'
+import { createBridge } from './bridge.mjs'
 import { readFileSync, existsSync } from 'node:fs'
 
 
@@ -7,6 +8,7 @@ const config = new URL('./doors.local.json', import.meta.url)
 const html = readFileSync(new URL('./index.html', import.meta.url))
 
 export function createApp(hosted = false) {
+  const bridge=createBridge()
   const names = !hosted && existsSync(config) ? JSON.parse(readFileSync(config, 'utf8')) : {}
   const doors = [1,2,3,4].map(id => ({ id, name: names[id] || 'Puerta ' + id, until: 0 }))
   const events = []
@@ -19,6 +21,7 @@ export function createApp(hosted = false) {
       res.end(JSON.stringify({ simulated:true, ...data }))
     }
     const origin = req.headers.origin
+    if (req.url==='/prueba' || req.url.startsWith('/api/v3/')) return bridge(req,res)
     if (!host || req.headers.host !== host || (origin && origin !== 'http://' + host && !(hosted && origin === 'https://' + host)))
       return send(403,{error:'Origen no permitido'})
     if (req.method === 'GET' && req.url === '/') {

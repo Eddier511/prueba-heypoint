@@ -6,7 +6,7 @@ using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
 
-internal static class ConnectorV2
+internal static partial class ConnectorV2
 {
     [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
     static extern IntPtr LoadLibraryEx(string path, IntPtr file, uint flags);
@@ -209,6 +209,7 @@ internal static class ConnectorV2
             } finally { cleanup(); }
         }
     }
+#if !BRIDGE
     static int Main(string[] args) {
         if(args.Length==1 && args[0]=="--test") return Test();
         Console.WriteLine("Heypoint V2.2 | Windows x64 | Solo lectura | Sin aperturas");
@@ -227,6 +228,7 @@ internal static class ConnectorV2
             if(!Console.IsInputRedirected) Console.ReadLine();
         }
     }
+#endif
     static int Test() {
         if (!PrivateIPv4("192.168.1.2") || PrivateIPv4("8.8.8.8") || PrivateIPv4("127.0.0.1") ||
             Marshal.SizeOf(typeof(Door))!=12 || IntPtr.Size!=8) return 1;

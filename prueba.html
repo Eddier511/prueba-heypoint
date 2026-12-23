@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Heypoint · Prueba supervisada</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fa;color:#16283e;font:16px/1.5 'Segoe UI',sans-serif}
+header{background:#122c43;color:white;padding:19px 6%;font-size:22px;font-weight:bold}header b{color:#55e1cd}
+main{max-width:580px;margin:5vh auto;padding:20px}article{border:1px solid #dbe2e9;border-radius:20px;background:white;padding:clamp(18px,5vw,32px)}
+small{font-weight:700;color:#963910;background:#fff0db;padding:6px 10px;border-radius:6px}
+h1{font-size:28px;line-height:1.2}p{color:#50677b}label{font-weight:600;display:block}input,button{display:block;width:100%;border:1px solid #abc0cb;border-radius:9px;padding:13px;margin:6px 0 16px;font:inherit}
+button{cursor:pointer;color:white;background:#096b60;border:none;font-weight:bold}button:disabled{background:#e1e8ed;color:#566873;cursor:default}#ask{background:#aa4118}#ask:disabled{background:#e8ecf1}
+#message{font-weight:600}#error{color:#9e3114}a{color:#086459}footer{margin-top:22px;text-align:center}
+</style>
+<header><b>◈</b> Heypoint</header>
+<main><article><small>PRUEBA REAL · CON APROBACIÓN LOCAL</small>
+<h1 id="title">Vincular una puerta</h1>
+<form id="login">
+<p>Iniciá el conector V3 en la PC de SmartPSS. El código permite solicitar una sola apertura durante cinco minutos.</p>
+<label>Alias para el registro<input id="alias" required pattern="[A-Za-z0-9_.\-]{2,24}" placeholder="Ej. operador1" maxlength="24"></label>
+<label>Código temporal del conector<input type="password" id="key" autocomplete="off" required placeholder="32 caracteres"></label>
+<p>Usá únicamente el código de la V3. La contraseña de Dahua queda en la PC.</p>
+<button>Vincular sesión</button></form>
+<section hidden id="panel"><p id="details"></p><div role="status" id="message"></div><p id="ref"></p>
+<button id="ask" disabled>Solicitar apertura real</button>
+<p>Sin sensores, el panel solo muestra el resultado del comando. El controlador gestiona el bloqueo automático.</p>
+<a href="/prueba">Salir del panel</a></section>
+<div role="alert" id="error"></div></article><footer><a href="/">Volver al simulador</a></footer></main>
+<script>
+const el=id=>document.getElementById(id)
+let key='',alias='',door='',sent=false,busy=false
+async function api(action){
+  const response=await fetch('/api/v3/'+action,{method:'POST',headers:{'X-Heypoint':'3','X-HP-Key':key,'X-HP-Name':alias},signal:AbortSignal.timeout(6000)})
+  if(!response.ok)throw Error(response.status===401?'Código incorrecto o vencido.':response.status===409?'Solicitud no disponible. Verificá la PC local.':'No se pudo completar la consulta.')
+  return response.text()
+}
+async function refresh(){
+  if(busy)return
+  busy=true
+  try{
+    const s=JSON.parse(await api('status'))
+    door=s.door
+    el('login').hidden=true
+    el('panel').hidden=false
+    el('title').textContent='Puerta '+door
+    el('details').textContent='Operador · '+(s.name==='-'?alias:s.name)
+    const states={ready:s.online?'Conector disponible':'Sin señal del conector',pending:'Solicitud enviada',review:'Compará la referencia y aprobá en la PC local.',claimed:'Esperando respuesta del SDK…',cancel:'Cancelada en la PC',expired:'Solicitud vencida',unknown:'Resultado incierto. Verificá en el lugar antes de volver a probar.',accepted:'SDK aceptó la orden. '+(s.remaining?'Tiempo estimado restante · '+s.remaining+' s':'Tiempo estimado cumplido.')}
+    el('message').textContent=states[s.phase]
+    el('ref').textContent=s.ref?'Referencia '+s.ref+' · '+new Date(s.at).toLocaleTimeString():''
+    el('ask').disabled=sent||!s.online||s.phase!=='ready'
+    el('error').textContent=sent&&s.phase==='ready'?'Envío sin confirmar. Volvé a iniciar la prueba si la PC no recibe la solicitud.':''
+    if(['ready','pending','review','claimed'].includes(s.phase)||(s.phase==='accepted'&&s.remaining))setTimeout(refresh,1200)
+  }catch(e){
+    el('error').textContent=e.message
+    el('ask').disabled=true
+    if(el('login').hidden)el('message').textContent='Sin actualización. Consultá la PC local.'
+  }finally{busy=false}
+}
+el('login').onsubmit=e=>{
+  e.preventDefault()
+  if(busy)return
+  if(location.protocol!=='https:'){el('error').textContent='Usá HTTPS.';return}
+  key=el('key').value.trim().toLowerCase()
+  alias=el('alias').value
+  el('key').value=''
+  if(!/^[0-9a-f]{32}$/.test(key)||!/^[a-zA-Z0-9_.-]{2,24}$/.test(alias)){el('error').textContent='Revisá el alias y el código.';return}
+  refresh()
+}
+el('ask').onclick=async()=>{
+  if(sent||!confirm('¿Solicitar una apertura física de la puerta '+door+'? Se requiere aprobación en la PC.'))return
+  sent=true
+  el('ask').disabled=true
+  try{await api('request')}catch(e){el('error').textContent=e.message}
+}
+</script></html>

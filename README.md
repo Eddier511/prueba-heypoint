@@ -1,5 +1,7 @@
 # Heypoint · Simulador de accesos
 
+La raíz sigue siendo una demo. La ruta HTTPS `/prueba` permite solicitar una apertura física al conector V3. Requiere una sesión de un solo uso y confirmación en la PC del controlador. Consultá la [guía de prueba supervisada](connector/V3.md).
+
 Usá Node.js 22 o superior. En Windows abrí Iniciar.cmd o ejecutá `node server.mjs` y visitá http://127.0.0.1:3210. Para salir cerrá la consola. Ejecutá `node test.mjs` para probar la API.
 
 Por defecto escucha en la máquina local. Para desplegar usá Node.js 22 o 24, `npm run build` y `npm start`. Con PORT definido o NODE_ENV=production escucha en todas las interfaces. La demo es pública y comparte las últimas 30 aperturas simuladas en memoria por proceso. No contacta al controlador. Usá solo etiquetas de prueba al desplegar.
