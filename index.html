@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Heypoint · Accesos</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fa;color:#16283e;font:16px 'Segoe UI',sans-serif}
+header{background:#122c43;color:white}nav,main{width:min(1080px,92%);margin:auto}
+nav,section,article div,li{display:flex;align-items:center;justify-content:space-between;gap:10px}
+nav{height:72px;font-size:23px;font-weight:700}nav b{color:#55e1cd}small{font-size:13px;font-weight:600}
+nav small{background:#23495b;color:#91f8df;border-radius:24px;padding:7px 14px}
+main{padding:42px 0}h1{font-size:clamp(28px,4vw,40px);letter-spacing:-1px;margin:0}
+p,time{color:#55687e}p{margin:8px 0 26px}#doors{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(224px,100%),1fr));gap:16px}
+article,aside{background:white;border:1px solid #dee6ed;border-radius:16px;padding:22px}
+article div{color:#526881}svg{width:40px;color:#23615e}article h2{font-size:22px;margin:20px 0 4px;overflow-wrap:anywhere}
+article span{display:block;font-size:14px;margin-bottom:24px;color:#617388}
+button{width:100%;padding:13px;background:#096b60;color:white;border:0;border-radius:9px;cursor:pointer;font:600 15px 'Segoe UI',sans-serif}
+button:hover{background:#085048}button:disabled{background:#dcece9;color:#17564c;cursor:default}
+.open{border-color:#20aa90;background:#f1fffa}.open span{color:#086456;font-weight:bold}
+aside{margin-top:28px}aside h2{margin:0;font-size:19px}ul{padding:0;margin:16px 0 0;color:#53687a}li{padding:12px 0;border-top:1px solid #e7edf1;font-size:14px}#error{color:#ac361c}
+</style>
+<header><nav><span><b>◈</b> Heypoint</span><small>● &nbsp; Simulación local</small></nav></header>
+<main><h1>Control de puertas</h1><p>Cada apertura dura 3 segundos. No se envían órdenes a equipos físicos.</p>
+<div role="alert" id="error"></div><div id="doors"></div>
+<aside><section><h2>Actividad de prueba</h2><small id="status">Conectando…</small></section><ul id="history"></ul></aside></main>
+<script>
+const find = id => document.getElementById(id)
+let busy=false, last=''
+async function update(id){
+  if(busy)return
+  busy=true
+  try{
+    if(id){
+      const r=await fetch('/api/doors/'+id+'/open',{method:'POST',headers:{'X-Simulation':'1'}})
+      if(!r.ok)throw Error((await r.json()).error)
+    }
+    const r=await fetch('/api/doors')
+    if(!r.ok)throw Error('API no disponible')
+    const {doors,events}=await r.json()
+    find('status').textContent='API conectada'
+    for(const door of doors){
+      let card=find('door'+door.id)
+      if(!card){
+        card=document.createElement('article')
+        card.id='door'+door.id
+        card.innerHTML='<div><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"><path d="M3 35h34M8 35V5h23v30M13 35V10l13-3v28M21 22h2"/></svg><small></small></div><h2></h2><span></span><button>Simular apertura</button>'
+        card.querySelector('small').textContent='PUERTA 0'+door.id
+        card.querySelector('h2').textContent=door.name
+        card.querySelector('button').onclick=()=>update(door.id)
+        find('doors').append(card)
+      }
+      card.classList.toggle('open',door.open)
+      card.querySelector('span').textContent=door.open?'● Abierta':'○ Cerrada'
+      card.querySelector('button').disabled=door.open
+    }
+    if(last!==JSON.stringify(events)){
+      last=JSON.stringify(events)
+      find('history').textContent=events.length?'':'Todavía no hay aperturas simuladas.'
+      for(const e of events){
+        const row=document.createElement('li'),time=document.createElement('time')
+        time.textContent=new Date(e.time).toLocaleTimeString('es-CR')
+        row.textContent='Apertura simulada · '+e.id+' · '+e.name
+        row.append(time)
+        find('history').append(row)
+      }
+    }
+    find('error').textContent=''
+  }catch(e){
+    find('error').textContent='No se pudo actualizar la prueba. '+e.message
+    find('status').textContent='Sin actualizar'
+    document.querySelectorAll('button').forEach(b=>b.disabled=true)
+  }finally{busy=false}
+}
+update()
+setInterval(()=>update(),600)
+</script></html>

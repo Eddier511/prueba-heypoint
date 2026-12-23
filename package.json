@@ -1,0 +1,12 @@
+{
+  "name": "prueba-heypoint",
+  "version": "1.0.0",
+  "private": true,
+  "main": "server.mjs",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build": "node --check server.mjs && node test.mjs",
+    "start": "node server.mjs",
+    "test": "node test.mjs"
+  }
+}
