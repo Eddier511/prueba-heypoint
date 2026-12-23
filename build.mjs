@@ -1,4 +1,4 @@
-import './server.mjs'
+import './app.mjs'
 import { readFileSync } from 'node:fs'
 import { Script } from 'node:vm'
 

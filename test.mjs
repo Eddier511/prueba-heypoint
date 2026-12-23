@@ -1,4 +1,4 @@
-import { createApp } from './server.mjs'
+import { createApp } from './app.mjs'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -8,6 +8,7 @@ const url = 'http://127.0.0.1:' + app.address().port
 const state = async () => (await fetch(url+'/api/doors')).json()
 const open = (id,headers={'X-Simulation':'1'}) => fetch(url+'/api/doors/'+id+'/open',{method:'POST',headers})
 try {
+  assert.deepEqual(await (await fetch(url+'/api/health')).json(),{simulated:true,status:'ok'})
   const html = await (await fetch(url)).text()
   new Function(html.split('<script>')[1].split('</script>')[0])
   assert.equal((await open(5)).status,404)
