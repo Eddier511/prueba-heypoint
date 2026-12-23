@@ -99,7 +99,7 @@ internal static class ConnectorV2
     static string State(int channel, Door d, int length) {
         if (d.channel!=channel) return "sin confirmar (canal distinto)";
         if (d.size!=12) return "sin confirmar (estructura)";
-        if (length!=12) return "sin confirmar (longitud)";
+        if (length!=12 && length!=0) return "sin confirmar (longitud)";
         switch(d.state) {
             case 1: return "abierta";
             case 2: return "cerrada";
@@ -108,20 +108,45 @@ internal static class ConnectorV2
             default: return "sin confirmar (codigo desconocido)";
         }
     }
-    static int ReadDoors(Query query, LastError last, long id) {
+    static int ReadDoors(Query query, LastError last, long id, int?[] previous=null) {
         int confirmed=0;
+        int[] counts=new int[4];
+        Door[] data=new Door[4];
+        int[] lengths=new int[4];
+        string[] errors=new string[4];
         for (int i=0;i<4 && !disconnected;i++) {
             Door d=new Door {size=12,channel=i};
             int len;
             int ok=query(id,DoorState,ref d,12,out len,3000);
-            string status=ok==0 ? "sin confirmar, SDK 0x"+last().ToString("X8") :
-                disconnected ? "sin confirmar" : State(i,d,len);
-            if (!status.StartsWith("sin confirmar")) confirmed++;
-            Console.WriteLine("Canal SDK {0} | sensor: {1}",i,status);
-            if (ok!=0) Console.WriteLine("  len={0} size={1} canal={2} estado={3}",len,d.size,d.channel,d.state);
+            if(ok==0) { errors[i]="SDK 0x"+last().ToString("X8"); continue; }
+            data[i]=d;
+            lengths[i]=len;
+            if(d.channel>=0 && d.channel<4) counts[d.channel]++;
         }
-        if (disconnected) Console.WriteLine("Conexion interrumpida.");
-        Console.WriteLine("Sensores con lectura: {0}/4. Verifique los canales en SmartPSS.",confirmed);
+        if(disconnected) { Console.WriteLine("Conexion interrumpida. Muestra descartada."); return 4; }
+        for(int i=0;i<4;i++) {
+            if(errors[i]!=null) {
+                Console.WriteLine("Solicitud {0}: {1}",i,errors[i]);
+                if(previous!=null) previous[i]=null;
+                continue;
+            }
+            Door d=data[i];
+            int len=lengths[i];
+            string status=State(i,d,len);
+            bool duplicate=d.channel>=0 && d.channel<4 && counts[d.channel]>1;
+            bool usable=!status.StartsWith("sin confirmar");
+            if(duplicate) status="canal repetido, sin asignar";
+            else if(usable && len==0) status+=" (indicativo, sin longitud)";
+            else if(usable) confirmed++;
+            string change="";
+            if(previous!=null) {
+                if(previous[i].HasValue && previous[i].Value!=d.state) change=" CAMBIO BRUTO";
+                previous[i]=d.state;
+            }
+            Console.WriteLine("Pedido {0} -> canal={1} estado={2} len={3} size={4}{5}",i,d.channel,d.state,len,d.size,change);
+            Console.WriteLine("  "+status);
+        }
+        Console.WriteLine("Lecturas con canal unico coincidente y longitud valida: {0}/4",confirmed);
         return confirmed==4 && !disconnected ? 0 : 4;
     }
     static bool Confirm(string value) {
@@ -163,8 +188,20 @@ internal static class ConnectorV2
                 Console.WriteLine("Acceso fallido. Login {0}, SDK 0x{1:X8}. Sin reintentos.",error,last());
                 return 3;
             }
-            Console.WriteLine("Sesion iniciada. Consultando sensores una vez.");
-            return ReadDoors(query,last,id);
+            Console.WriteLine("Sesion iniciada. Solo lectura. Un cambio bruto no identifica la puerta.");
+            int?[] previous=new int?[4];
+            int result=4;
+            for(int sample=1;sample<=3 && !disconnected;sample++) {
+                Console.WriteLine("Muestra {0} | {1:HH:mm:ss}",sample,DateTime.Now);
+                result=ReadDoors(query,last,id,previous);
+                if(sample==3 || disconnected) break;
+                Console.WriteLine("R para repetir en el proximo cambio observado, Entrar para salir (60 s).");
+                var timer=System.Diagnostics.Stopwatch.StartNew();
+                while(!Console.KeyAvailable && timer.ElapsedMilliseconds<60000 && !disconnected)
+                    System.Threading.Thread.Sleep(100);
+                if(disconnected || !Console.KeyAvailable || Console.ReadKey(true).Key!=ConsoleKey.R) break;
+            }
+            return disconnected ? 4 : result;
         } finally {
             Array.Clear(password,0,password.Length);
             try {
@@ -174,7 +211,7 @@ internal static class ConnectorV2
     }
     static int Main(string[] args) {
         if(args.Length==1 && args[0]=="--test") return Test();
-        Console.WriteLine("Heypoint V2.1 | Windows x64 | Solo lectura | Sin aperturas");
+        Console.WriteLine("Heypoint V2.2 | Windows x64 | Solo lectura | Sin aperturas");
         IntPtr module=IntPtr.Zero;
         try {
             if(!Environment.Is64BitProcess || Console.IsInputRedirected) throw new Exception("Use una consola x64 interactiva.");
@@ -210,7 +247,7 @@ internal static class ConnectorV2
         };
         if(ReadDoors(fake,delegate{return 0;},id)!=0 || index!=4) return 3;
         Door sample=new Door{size=12,channel=0,state=2};
-        if(State(0,sample,0)!="sin confirmar (longitud)" || State(1,sample,12)!="sin confirmar (canal distinto)" || State(0,sample,12)!="cerrada") return 4;
+        if(State(0,sample,0)!="cerrada" || State(0,sample,4)!="sin confirmar (longitud)" || State(1,sample,12)!="sin confirmar (canal distinto)" || State(0,sample,12)!="cerrada") return 4;
         sample.state=0;
         if(State(0,sample,12)!="sin confirmar (estado 0)") return 5;
         sample.size=4;
@@ -221,6 +258,14 @@ internal static class ConnectorV2
             return 1;
         };
         if(ReadDoors(unknown,delegate{return 0;},id)!=4) return 8;
+        int raw=2;
+        Query repeated=delegate(long handle,int type,ref Door d,int size,out int len,int wait) {
+            d.channel=0; d.state=raw; len=0; return 1;
+        };
+        int?[] prior=new int?[4];
+        if(ReadDoors(repeated,delegate{return 0;},id,prior)!=4 || prior[3]!=2) return 9;
+        raw=1;
+        if(ReadDoors(repeated,delegate{return 0;},id,prior)!=4 || prior[0]!=1) return 10;
         Console.WriteLine("OK: pruebas simuladas sin red.");
         return 0;
     }
