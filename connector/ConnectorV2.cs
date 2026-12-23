@@ -40,6 +40,7 @@ internal static class ConnectorV2
     }
     static void CheckSite() {
         try {
+            ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
             var req=(HttpWebRequest)WebRequest.Create("https://fair-skyblue-meerkat-12.hostingersite.com/api/health");
             req.Timeout=5000;
             req.ReadWriteTimeout=5000;
@@ -51,7 +52,12 @@ internal static class ConnectorV2
                 Console.WriteLine(res.StatusCode==HttpStatusCode.OK && body.Trim()=="{\"simulated\":true,\"status\":\"ok\"}"
                   ? "Heypoint web: en linea, simulacion." : "Heypoint web: respuesta inesperada.");
             }
-        } catch (WebException) { Console.WriteLine("Heypoint web: sin confirmar. La prueba local puede continuar."); }
+        } catch (WebException ex) {
+            using (var response=ex.Response as HttpWebResponse) {
+                Console.WriteLine("Heypoint web: {0}. La prueba local puede continuar.",
+                    response==null ? ex.Status.ToString() : "HTTP "+(int)response.StatusCode);
+            }
+        }
     }
     static int Secret(char[] chars) {
         int n=0;
@@ -91,12 +97,15 @@ internal static class ConnectorV2
         }
     }
     static string State(int channel, Door d, int length) {
-        if (length!=12 || d.size!=12 || d.channel!=channel) return "sin confirmar";
+        if (d.channel!=channel) return "sin confirmar (canal distinto)";
+        if (d.size!=12) return "sin confirmar (estructura)";
+        if (length!=12) return "sin confirmar (longitud)";
         switch(d.state) {
             case 1: return "abierta";
             case 2: return "cerrada";
             case 3: return "apertura anormal";
-            default: return "sin confirmar";
+            case 0: return "sin confirmar (estado 0)";
+            default: return "sin confirmar (codigo desconocido)";
         }
     }
     static int ReadDoors(Query query, LastError last, long id) {
@@ -109,10 +118,16 @@ internal static class ConnectorV2
                 disconnected ? "sin confirmar" : State(i,d,len);
             if (!status.StartsWith("sin confirmar")) confirmed++;
             Console.WriteLine("Canal SDK {0} | sensor: {1}",i,status);
+            if (ok!=0) Console.WriteLine("  len={0} size={1} canal={2} estado={3}",len,d.size,d.channel,d.state);
         }
         if (disconnected) Console.WriteLine("Conexion interrumpida.");
         Console.WriteLine("Sensores con lectura: {0}/4. Verifique los canales en SmartPSS.",confirmed);
         return confirmed==4 && !disconnected ? 0 : 4;
+    }
+    static bool Confirm(string value) {
+        string answer=(value ?? "").Trim();
+        return String.Equals(answer,"si",StringComparison.OrdinalIgnoreCase) ||
+               String.Equals(answer,"s\u00ed",StringComparison.OrdinalIgnoreCase);
     }
     static int Run(IntPtr module) {
         var init=Bind<Init>(module,"CLIENT_Init");
@@ -131,7 +146,7 @@ internal static class ConnectorV2
         if (value!="" && (!int.TryParse(value,out port) || port<1 || port>65535))
             throw new Exception("Puerto invalido.");
         Console.WriteLine("Destino: {0}:{1}. Escriba SI para consultar solo sensores.",ip,port);
-        if (Console.ReadLine()!="SI") throw new OperationCanceledException();
+        if (!Confirm(Console.ReadLine())) throw new OperationCanceledException();
         Console.Write("Usuario del controlador: ");
         string user=Console.ReadLine();
         if (String.IsNullOrWhiteSpace(user) || user.Length>63 || Array.Exists(user.ToCharArray(), c=>c<32 || c>126))
@@ -159,7 +174,7 @@ internal static class ConnectorV2
     }
     static int Main(string[] args) {
         if(args.Length==1 && args[0]=="--test") return Test();
-        Console.WriteLine("Heypoint V2 | Windows x64 | Solo lectura | Sin aperturas");
+        Console.WriteLine("Heypoint V2.1 | Windows x64 | Solo lectura | Sin aperturas");
         IntPtr module=IntPtr.Zero;
         try {
             if(!Environment.Is64BitProcess || Console.IsInputRedirected) throw new Exception("Use una consola x64 interactiva.");
@@ -195,7 +210,17 @@ internal static class ConnectorV2
         };
         if(ReadDoors(fake,delegate{return 0;},id)!=0 || index!=4) return 3;
         Door sample=new Door{size=12,channel=0,state=2};
-        if(State(0,sample,0)!="sin confirmar" || State(1,sample,12)!="sin confirmar" || State(0,sample,12)!="cerrada") return 4;
+        if(State(0,sample,0)!="sin confirmar (longitud)" || State(1,sample,12)!="sin confirmar (canal distinto)" || State(0,sample,12)!="cerrada") return 4;
+        sample.state=0;
+        if(State(0,sample,12)!="sin confirmar (estado 0)") return 5;
+        sample.size=4;
+        if(State(0,sample,12)!="sin confirmar (estructura)") return 6;
+        if(!Confirm(" si ") || !Confirm("S\u00cd") || Confirm("no") || Confirm(null)) return 7;
+        Query unknown=delegate(long handle,int type,ref Door d,int size,out int len,int wait) {
+            len=d.channel==0 ? 0 : size;
+            return 1;
+        };
+        if(ReadDoors(unknown,delegate{return 0;},id)!=4) return 8;
         Console.WriteLine("OK: pruebas simuladas sin red.");
         return 0;
     }
