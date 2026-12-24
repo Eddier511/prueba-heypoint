@@ -35,7 +35,7 @@ export function createDirect(clock=Date.now){
       if(!valid(web)||web===key)return send(400)
       if(sessions.size>=256)return send(429)
       if(sessions.has(key)||sessions.has(web))return send(409)
-      const s={key,web,end:now+300000,last:now,phase:'waiting',events:[],until:0}
+      const s={key,web,end:now+300000,last:now,phase:'waiting',events:[],timers:{},until:0}
       sessions.set(key,s)
       sessions.set(web,s)
       return send(200,'OK')
@@ -57,19 +57,22 @@ export function createDirect(clock=Date.now){
       Object.assign(s,{alias,phase:'ready',end:now+1800000,nonce:random()})
       return send(200,s.web)
     }
-    function record(phase){
-      s.phase=phase
-      const event={phase,at:now,alias:s.alias,door:s.door,ref:s.id.slice(0,8)}
+    function record(phase,at=now){
+      if(phase!=='elapsed')s.phase=phase
+      const event={phase,at,alias:s.alias,door:s.door,ref:s.id.slice(0,8)}
       s.events.unshift(event)
       s.events.length=Math.min(24,s.events.length)
       console.info(JSON.stringify(event))
     }
     if(s.phase==='pending'&&now>=s.deadline)record('expired')
     if(s.phase==='claimed'&&now>=s.deadline)record('unknown')
-    if(s.phase==='accepted'&&now>=s.until)s.phase='ready'
+    if(s.phase==='accepted'&&now>=s.until){
+      record('elapsed',s.until)
+      s.phase='ready'
+    }
     if(action==='status'&&s.phase!=='waiting'){
       return send(200,JSON.stringify({online,phase:s.phase,alias:s.alias,events:s.events,door:s.door,
-        seconds:Math.ceil((s.end-now)/1000),cooldown:Math.max(0,Math.ceil((s.until-now)/1000)),
+        now,timers:s.timers,seconds:Math.ceil((s.end-now)/1000),cooldown:Math.max(0,Math.ceil((s.until-now)/1000)),
         nonce:s.phase==='ready'?s.nonce:null}))
     }
     if(action==='open'){
@@ -77,6 +80,7 @@ export function createDirect(clock=Date.now){
       if(!/^[1-4]$/.test(door||''))return send(400)
       if(!online||s.phase!=='ready'||s.end-now<20000||s.nonce!==h['x-hp-id'])return send(409)
       Object.assign(s,{door,id:random(),nonce:random(),deadline:now+5500})
+      delete s.timers[door]
       record('pending')
       return send(200,'OK')
     }
@@ -90,7 +94,10 @@ export function createDirect(clock=Date.now){
       return send(200,s.id+'|'+s.door+'|'+s.alias)
     }
     if(s.phase==='claimed'&&s.id===h['x-hp-id']&&['accepted','unknown'].includes(action)){
-      s.until=now+10000
+      if(action==='accepted'){
+        s.until=now+10000
+        s.timers[s.door]={start:now,end:s.until}
+      }
       record(action)
       return send(200,'OK')
     }

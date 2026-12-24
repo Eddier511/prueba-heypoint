@@ -14,7 +14,10 @@ input,button{font:inherit;border-radius:10px;padding:12px;width:100%}input{borde
 button{font-weight:600;border:0;cursor:pointer;color:white;background:#086d60}button:hover{background:#065347}
 button:disabled{cursor:default;color:#506574;background:#e3edf0}#end{background:transparent;color:#963910;width:auto;border:1px solid #d5b7a8}
 #doors{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:16px 0}
-article{display:flex;align-items:center;gap:15px}article button{width:auto;margin-left:auto;min-width:90px}
+article{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px}article button{width:auto;min-width:84px}
+article output,article progress{grid-column:1/-1}article output{font-size:14px;color:#4d6575}
+article progress{width:100%;height:9px;accent-color:#b35e07}
+article.active{background:#fff9ed;border-color:#e6ae60}article.active output{color:#8a4500;font-weight:600}
 svg{width:38px;color:#097563}#notice{padding:14px 18px;border-radius:10px;background:#d7f3ea;color:#155949}
 #error{font-weight:600;color:#9e3114;text-align:center}li{list-style:none;border-top:1px solid #e0eaed;padding:10px 0}ul{padding:0;margin-bottom:0}a{color:#096b60}
 @media(max-width:730px){#doors{grid-template-columns:1fr}article{padding:17px}h1{font-size:25px}}
@@ -34,7 +37,7 @@ svg{width:38px;color:#097563}#notice{padding:14px 18px;border-radius:10px;backgr
 <div class="row"><h1>Control directo</h1><button id="end">Terminar sesión</button></div>
 <p id="details"></p><div role="status" id="notice"></div>
 <div id="doors"></div>
-<p>Sin sensores físicos. El tiempo de bloqueo lo gestiona el controlador. La espera de 10 segundos evita órdenes duplicadas.</p>
+<p>El rebloqueo se estima 10 segundos después de que el controlador acepta la orden. Sin sensores, no podemos confirmar si la puerta se cerró o quedó bloqueada.</p>
 <aside><h2>Actividad de la sesión</h2><ul id="events"></ul></aside>
 </section><p id="error" role="alert"></p>
 </main>
@@ -42,12 +45,40 @@ svg{width:38px;color:#097563}#notice{padding:14px 18px;border-radius:10px;backgr
 const $=id=>document.getElementById(id)
 let key=sessionStorage.getItem('hp4')||'',nonce='',timer,busy=false,stopped=false,version=0
 const states={ready:'Conector disponible',pending:'Esperando al conector',claimed:'Enviando al controlador',accepted:'Orden aceptada por el SDK',unknown:'Resultado incierto. Verificá en el lugar antes de iniciar otra sesión.',expired:'Orden vencida. Iniciá otra sesión.'}
-const buttons=[]
+states.elapsed='Tiempo de rebloqueo cumplido · Sin confirmación física'
+const buttons=[],cards=[]
+let snapshot,received
+function renderTimers(){
+ if(!snapshot)return
+ const now=snapshot.now+performance.now()-received
+ cards.forEach(({card,output,bar},index)=>{
+  const door=String(index+1),t=snapshot.timers[door]
+  const left=t?Math.max(0,t.end-now):0
+  card.classList.toggle('active',left>0)
+  bar.hidden=!left
+  if(left){
+   bar.max=t.end-t.start
+   bar.value=left
+   output.textContent='Rebloqueo estimado en '+Math.ceil(left/1000)+' s'
+  }else if(t){
+   output.textContent='Tiempo cumplido · '+new Date(t.end).toLocaleTimeString()+' · Sin sensor'
+  }else{
+   output.textContent=snapshot.door===door&&snapshot.phase!=='ready'?states[snapshot.phase]:'Sin aperturas registradas'
+  }
+ })
+}
+setInterval(renderTimers,250)
 function lock(){for(const b of buttons)b.disabled=true}
 for(let n=1;n<=4;n++){
  const card=document.createElement('article')
  card.innerHTML='<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"><path d="M3 35h34M8 35V5h23v30M13 35V10l13-3v28M21 22h2"/></svg><h2>Puerta '+n+'</h2><button disabled>Abrir</button>'
  const b=card.querySelector('button')
+ const output=document.createElement('output'),bar=document.createElement('progress')
+ output.setAttribute('aria-live','off')
+ bar.setAttribute('aria-label','Tiempo estimado restante de la puerta '+n)
+ bar.hidden=true
+ card.append(output,bar)
+ cards.push({card,output,bar})
  b.setAttribute('aria-label','Abrir puerta '+n)
  b.onclick=()=>openDoor(n)
  buttons.push(b)
@@ -70,7 +101,12 @@ async function refresh(){
   $('login').hidden=true
   $('panel').hidden=false
   $('details').textContent=s.alias+' · '+(s.online?'En línea':'Sin señal')+' · '+Math.floor(s.seconds/60)+' min '+s.seconds%60+' s restantes'
-  $('notice').textContent=(states[s.phase]||'Esperando')+(s.phase==='accepted'?' · Puerta '+s.door+' · '+s.cooldown+' s':'')
+  snapshot=s
+  received=performance.now()
+  renderTimers()
+  $('notice').textContent=s.phase==='ready'&&!s.online?'Sin señal del conector':
+    s.phase==='ready'&&s.events[0]?.phase==='elapsed'?'Puerta '+s.door+' · '+states.elapsed:
+    (states[s.phase]||'Esperando')+(s.phase==='accepted'?' · Puerta '+s.door:'')
   nonce=s.nonce
   for(const b of buttons)b.disabled=busy||!s.online||!nonce||s.seconds<=20
   $('events').replaceChildren()

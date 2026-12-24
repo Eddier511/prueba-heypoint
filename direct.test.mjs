@@ -28,6 +28,7 @@ for(let n=1;n<=4;n++){
  if(previous)run('open',web,409,previous)
  run('open',web,400,{...headers,'x-hp-door':'5'})
  run('open',web,200,headers)
+ assert.equal(state().timers[n],undefined)
  run('open',web,409,headers)
  const [id,door,name]=run('poll',local).split('|')
  assert.equal(door,String(n))
@@ -36,8 +37,17 @@ for(let n=1;n<=4;n++){
  run('accepted',local,409,{'x-hp-id':'bad'})
  run('accepted',local,200,{'x-hp-id':id})
  assert.equal(state().phase,'accepted')
+ assert.deepEqual(state().timers[n],{start:now,end:now+10000})
  run('open',web,409,headers)
- now+=11000
+ now+=9999
+ assert.equal(state().cooldown,1)
+ assert.equal(state().phase,'accepted')
+ now+=1
+ assert.equal(state().phase,'ready')
+ assert.equal(state().events[0].phase,'elapsed')
+ assert.equal(state().events[0].at,now)
+ assert.equal(state().events.filter(e=>e.phase==='elapsed'&&e.door===door).length,1)
+ assert.equal(Object.keys(state().timers).length,n)
  previous=headers
 }
 run('poll',local)
@@ -52,6 +62,8 @@ run('open',web,200,{'x-hp-door':'4','x-hp-id':state().nonce})
 run('poll',local)
 now+=11000
 assert.equal(state().phase,'unknown')
+assert.deepEqual(state().timers,{})
+assert.ok(!state().events.some(e=>e.phase==='elapsed'))
 now+=1800000
 run('status',web,401)
 console.log('OK: V4, un solo vínculo, cuatro puertas, vencimiento y bloqueo de repetición')
