@@ -11,7 +11,11 @@ using System.Threading;
 
 internal static partial class ConnectorV2
 {
+#if DIRECT
+    const string Endpoint="https://fair-skyblue-meerkat-12.hostingersite.com/api/v4/";
+#else
     const string Endpoint="https://fair-skyblue-meerkat-12.hostingersite.com/api/v3/";
+#endif
     const int AccessOpen=254;
     [StructLayout(LayoutKind.Explicit,Size=80)]
     struct OpenRequest {
@@ -35,7 +39,11 @@ internal static partial class ConnectorV2
         req.AllowAutoRedirect=false;
         req.Timeout=5000;
         req.ReadWriteTimeout=5000;
+#if DIRECT
+        req.Headers["X-Heypoint"]="4";
+#else
         req.Headers["X-Heypoint"]="3";
+#endif
         req.Headers["X-HP-Key"]=key;
         if(action=="register"){
             req.Headers["X-HP-Web"]=web;
@@ -49,6 +57,7 @@ internal static partial class ConnectorV2
             return new string(buf,0,reader.ReadBlock(buf,0,buf.Length));
         }
     }
+#if !DIRECT
     static bool Approve(int door,string name,string reference){
         Console.WriteLine("Alias declarado: {0} | Ref: {1} | Puerta {2}",name,reference,door);
         Console.WriteLine("Compare la referencia con la web. Confirme que el acceso es seguro.");
@@ -91,6 +100,7 @@ internal static partial class ConnectorV2
         api(ok!=0?"accepted":"unknown",request);
         return ok!=0 ? 0 : 4;
     }
+#endif
     static int Bridge(IntPtr module){
         var init=Bind<Init>(module,"CLIENT_Init");
         var cleanup=Bind<Cleanup>(module,"CLIENT_Cleanup");
@@ -105,6 +115,15 @@ internal static partial class ConnectorV2
         string value=Console.ReadLine().Trim();
         int port=37777;
         if(value!="" && (!int.TryParse(value,out port)||port<1||port>65535)) throw new Exception("Puerto invalido.");
+#if DIRECT
+        Console.WriteLine("Equipo {0}:{1} | Cuatro puertas | Apertura directa desde su navegador",ip,port);
+        Console.Write("Canales SDK verificados para puertas 1, 2, 3 y 4 en orden (4 digitos distintos del 0 al 3): ");
+        string mapping=Console.ReadLine().Trim();
+        if(!ValidMap(mapping)) throw new Exception("Asignacion de canales invalida.");
+        for(int i=0;i<4;i++)Console.WriteLine("Puerta {0} -> canal SDK {1}",i+1,mapping[i]);
+        Console.Write("Escriba DIRECTO para permitir aperturas desde su sesion web por 30 minutos: ");
+        if(Console.ReadLine()!="DIRECTO") throw new OperationCanceledException();
+#else
         Console.Write("Numero de puerta autorizada en la web (1 a 4): ");
         int door,channel;
         if(!int.TryParse(Console.ReadLine(),out door)||door<1||door>4) throw new Exception("Puerta invalida.");
@@ -113,6 +132,7 @@ internal static partial class ConnectorV2
         Console.WriteLine("Equipo {0}:{1} | Puerta web {2} | Canal SDK {3}",ip,port,door,channel);
         Console.Write("Solo con permiso y puerta supervisada, escriba SI para iniciar la sesion: ");
         if(!Confirm(Console.ReadLine())) throw new OperationCanceledException();
+#endif
         Console.Write("Usuario del controlador: ");
         string user=Console.ReadLine();
         if(String.IsNullOrWhiteSpace(user)||user.Length>63||Array.Exists(user.ToCharArray(),c=>c<32||c>126))
@@ -125,6 +145,9 @@ internal static partial class ConnectorV2
             if(n==0) throw new OperationCanceledException();
             session=Authenticate(login,ip,port,user,pass,n,out error);
             if(session==0) throw new Exception("Login "+error+" SDK 0x"+last().ToString("X8"));
+#if DIRECT
+            return DirectSession(mapping,session,control,last);
+#else
             string key=RandomToken(),web=RandomToken();
             Call api=(action,id)=>Send(key,action,id,door,web);
             if(api("register",null)!="OK") throw new Exception("No se pudo registrar la sesion.");
@@ -144,14 +167,20 @@ internal static partial class ConnectorV2
             }
             Console.WriteLine("Tiempo agotado o desconexion. Sin apertura.");
             return 1;
+#endif
         } finally {
             Array.Clear(pass,0,pass.Length);
             try { if(session!=0) logout(session); } finally { cleanup(); }
         }
     }
     static int Main(string[] args){
+#if DIRECT
+        if(args.Length==1 && args[0]=="--test") return TestDirect();
+        Console.WriteLine("Heypoint V4 | Control REAL desde la web | Esc detiene la sesion");
+#else
         if(args.Length==1 && args[0]=="--test") return TestBridge();
         Console.WriteLine("Heypoint V3 | Prueba REAL supervisada | Una sola solicitud");
+#endif
         IntPtr module=IntPtr.Zero;
         try{
             if(!Environment.Is64BitProcess||Console.IsInputRedirected||Console.IsOutputRedirected)
@@ -173,6 +202,7 @@ internal static partial class ConnectorV2
             if(!Console.IsInputRedirected) Console.ReadLine();
         }
     }
+#if !DIRECT
     static int TestBridge(){
         int calls=0;
         string id=RandomToken(), msg=id+"|2|operador";
@@ -192,5 +222,6 @@ internal static partial class ConnectorV2
         Console.WriteLine("OK: control simulado, sin DLL ni red.");
         return 0;
     }
+#endif
 }
 #endif

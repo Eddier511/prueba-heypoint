@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Heypoint · Control directo</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f0f5f8;color:#132d41;font:16px/1.5 'Segoe UI',sans-serif}
+header{background:#122c43;color:white}nav,main{width:min(94%,920px);margin:auto}
+nav,.row{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+nav{height:72px;font-size:23px;font-weight:bold}nav b{color:#55e1cd}
+small{font-size:13px;font-weight:600}nav small{color:#ffdcaf;background:#493c33;padding:5px 12px;border-radius:20px}
+main{padding:32px 0}article,form,aside{background:white;border-radius:18px;padding:24px;border:1px solid #d6e3eb}
+form{max-width:480px;margin:4vh auto}h1,h2{margin:0;line-height:1.2}h1{font-size:30px}h2{font-size:21px}
+p{color:#4d6575}label{display:block;font-weight:600}
+input,button{font:inherit;border-radius:10px;padding:12px;width:100%}input{border:1px solid #afc4ce;margin:6px 0 16px}
+button{font-weight:600;border:0;cursor:pointer;color:white;background:#086d60}button:hover{background:#065347}
+button:disabled{cursor:default;color:#506574;background:#e3edf0}#end{background:transparent;color:#963910;width:auto;border:1px solid #d5b7a8}
+#doors{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:16px 0}
+article{display:flex;align-items:center;gap:15px}article button{width:auto;margin-left:auto;min-width:90px}
+svg{width:38px;color:#097563}#notice{padding:14px 18px;border-radius:10px;background:#d7f3ea;color:#155949}
+#error{font-weight:600;color:#9e3114;text-align:center}li{list-style:none;border-top:1px solid #e0eaed;padding:10px 0}ul{padding:0;margin-bottom:0}a{color:#096b60}
+@media(max-width:730px){#doors{grid-template-columns:1fr}article{padding:17px}h1{font-size:25px}}
+</style>
+<header><nav><span><b>◈</b> Heypoint</span><small>ACCESO REAL</small></nav></header>
+<main>
+<form id="login">
+<h1>Control directo</h1>
+<p>Vinculá este navegador con el conector V4 para operar las cuatro puertas durante 30 minutos.</p>
+<label>Alias para el registro<input id="alias" required maxlength="24" placeholder="Ej. operador1"></label>
+<label>Código temporal de la PC<input type="password" id="key" required autocomplete="off" placeholder="32 caracteres"></label>
+<button id="link">Vincular sesión</button>
+<p>El código vence en 5 minutos. Nunca ingreses aquí la contraseña de Dahua.</p>
+<a href="/">Volver al simulador</a>
+</form>
+<section hidden id="panel">
+<div class="row"><h1>Control directo</h1><button id="end">Terminar sesión</button></div>
+<p id="details"></p><div role="status" id="notice"></div>
+<div id="doors"></div>
+<p>Sin sensores físicos. El tiempo de bloqueo lo gestiona el controlador. La espera de 10 segundos evita órdenes duplicadas.</p>
+<aside><h2>Actividad de la sesión</h2><ul id="events"></ul></aside>
+</section><p id="error" role="alert"></p>
+</main>
+<script>
+const $=id=>document.getElementById(id)
+let key=sessionStorage.getItem('hp4')||'',nonce='',timer,busy=false,stopped=false,version=0
+const states={ready:'Conector disponible',pending:'Esperando al conector',claimed:'Enviando al controlador',accepted:'Orden aceptada por el SDK',unknown:'Resultado incierto. Verificá en el lugar antes de iniciar otra sesión.',expired:'Orden vencida. Iniciá otra sesión.'}
+const buttons=[]
+function lock(){for(const b of buttons)b.disabled=true}
+for(let n=1;n<=4;n++){
+ const card=document.createElement('article')
+ card.innerHTML='<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"><path d="M3 35h34M8 35V5h23v30M13 35V10l13-3v28M21 22h2"/></svg><h2>Puerta '+n+'</h2><button disabled>Abrir</button>'
+ const b=card.querySelector('button')
+ b.setAttribute('aria-label','Abrir puerta '+n)
+ b.onclick=()=>openDoor(n)
+ buttons.push(b)
+ $('doors').append(card)
+}
+async function api(action,extra={}){
+ const r=await fetch('/api/v4/'+action,{method:'POST',headers:{'X-Heypoint':'4','X-HP-Key':key,...extra},signal:AbortSignal.timeout(6000)})
+ if(r.status===401){
+   sessionStorage.removeItem('hp4')
+   throw Error('Sesión terminada o código inválido. Volvé a vincular con un código nuevo.')
+ }
+ if(!r.ok)throw Error(r.status===409?'Solicitud no disponible. Verificá el conector.':'No se pudo completar la solicitud.')
+ return r.text()
+}
+async function refresh(){
+ const gen=version
+ try{
+  const s=JSON.parse(await api('status'))
+  if(stopped||gen!==version)return
+  $('login').hidden=true
+  $('panel').hidden=false
+  $('details').textContent=s.alias+' · '+(s.online?'En línea':'Sin señal')+' · '+Math.floor(s.seconds/60)+' min '+s.seconds%60+' s restantes'
+  $('notice').textContent=(states[s.phase]||'Esperando')+(s.phase==='accepted'?' · Puerta '+s.door+' · '+s.cooldown+' s':'')
+  nonce=s.nonce
+  for(const b of buttons)b.disabled=busy||!s.online||!nonce||s.seconds<=20
+  $('events').replaceChildren()
+  for(const e of s.events){
+   const item=document.createElement('li')
+   item.textContent=new Date(e.at).toLocaleTimeString()+' · Puerta '+e.door+' · '+states[e.phase]+' · '+e.alias
+   $('events').append(item)
+  }
+  if(!s.events.length)$('events').textContent='Sin solicitudes'
+  if(!['unknown','expired'].includes(s.phase))timer=setTimeout(refresh,1200)
+ }catch(e){
+  if(stopped||gen!==version)return
+  lock()
+  $('notice').textContent='Sin actualización'
+  $('error').textContent=e.message+' Recargá para comprobar el estado.'
+ }
+}
+async function openDoor(n){
+ if(busy||!nonce||stopped||!confirm('¿Abrir ahora la puerta '+n+'? La orden irá directamente al controlador.'))return
+ busy=true
+ version++
+ clearTimeout(timer)
+ lock()
+ $('error').textContent=''
+ $('notice').textContent='Enviando solicitud…'
+ try{await api('open',{'X-HP-Door':String(n),'X-HP-Id':nonce})}
+ catch(e){$('error').textContent='Envío sin confirmar. Revisá la actividad antes de volver a intentar.'}
+ finally{busy=false;if(!stopped)refresh()}
+}
+$('login').onsubmit=async e=>{
+ e.preventDefault()
+ if(busy)return
+ const alias=$('alias').value.trim()
+ key=$('key').value.trim().toLowerCase()
+ $('key').value=''
+ if(location.protocol!=='https:'||!/^[0-9a-f]{32}$/.test(key)||!/^[a-zA-Z0-9_.-]{2,24}$/.test(alias)){
+  $('error').textContent='Usá HTTPS, un alias de 2 a 24 letras o números sin espacios y el código de la V4.'
+  return
+ }
+ busy=true
+ $('link').disabled=true
+ try{
+  key=await api('pair',{'X-HP-Name':alias})
+  if(!/^[0-9a-f]{32}$/.test(key))throw Error('Respuesta inesperada')
+  sessionStorage.setItem('hp4',key)
+  $('error').textContent=''
+  busy=false
+  await refresh()
+ }catch(e){$('error').textContent=e.message}
+ finally{busy=false;$('link').disabled=false}
+}
+$('end').onclick=async()=>{
+ stopped=true
+ clearTimeout(timer)
+ lock()
+ sessionStorage.removeItem('hp4')
+ try{await api('end');location.replace('/directo')}
+ catch(e){$('error').textContent='Sesión eliminada del navegador. Pulsá Esc en la PC para confirmar el cierre.'}
+}
+if(key){$('login').hidden=true;$('panel').hidden=false;refresh()}
+</script></html>
