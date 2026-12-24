@@ -37,7 +37,7 @@ svg{width:38px;color:#097563}#notice{padding:14px 18px;border-radius:10px;backgr
 <div class="row"><h1>Control directo</h1><button id="end">Terminar sesión</button></div>
 <p id="details"></p><div role="status" id="notice"></div>
 <div id="doors"></div>
-<p>El rebloqueo se estima 10 segundos después de que el controlador acepta la orden. Sin sensores, no podemos confirmar si la puerta se cerró o quedó bloqueada.</p>
+<p>«Abierta» y «Cerrada» son estimaciones basadas en los 10 segundos de desbloqueo. Sin sensores, la posición de la puerta y el bloqueo físico quedan sin confirmar.</p>
 <aside><h2>Actividad de la sesión</h2><ul id="events"></ul></aside>
 </section><p id="error" role="alert"></p>
 </main>
@@ -45,7 +45,8 @@ svg{width:38px;color:#097563}#notice{padding:14px 18px;border-radius:10px;backgr
 const $=id=>document.getElementById(id)
 let key=sessionStorage.getItem('hp4')||'',nonce='',timer,busy=false,stopped=false,version=0
 const states={ready:'Conector disponible',pending:'Esperando al conector',claimed:'Enviando al controlador',accepted:'Orden aceptada por el SDK',unknown:'Resultado incierto. Verificá en el lugar antes de iniciar otra sesión.',expired:'Orden vencida. Iniciá otra sesión.'}
-states.elapsed='Tiempo de rebloqueo cumplido · Sin confirmación física'
+states.elapsed='Cerrada · Estimada por tiempo'
+states.accepted='Abierta · Estimada por orden aceptada'
 const buttons=[],cards=[]
 let snapshot,received
 function renderTimers(){
@@ -59,11 +60,11 @@ function renderTimers(){
   if(left){
    bar.max=t.end-t.start
    bar.value=left
-   output.textContent='Rebloqueo estimado en '+Math.ceil(left/1000)+' s'
+   output.textContent='Abierta · Estimada · Rebloqueo en '+Math.ceil(left/1000)+' s'
   }else if(t){
-   output.textContent='Tiempo cumplido · '+new Date(t.end).toLocaleTimeString()+' · Sin sensor'
+   output.textContent='Cerrada · Estimada desde las '+new Date(t.end).toLocaleTimeString()
   }else{
-   output.textContent=snapshot.door===door&&snapshot.phase!=='ready'?states[snapshot.phase]:'Sin aperturas registradas'
+   output.textContent=snapshot.door===door&&snapshot.phase!=='ready'?states[snapshot.phase]:'Estado desconocido · Sin sensor'
   }
  })
 }
