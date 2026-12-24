@@ -22,3 +22,10 @@ jobs:
           & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo '/define:BRIDGE,DIRECT' /platform:x64 /out:HeypointConnectorV4.exe ConnectorV2.cs ConnectorV3.cs ConnectorV4.cs
           if ($LASTEXITCODE -ne 0) {exit 1}
           .\HeypointConnectorV4.exe --test
+      - name: Probar retiros V5 sin red ni SDK
+        working-directory: connector
+        shell: pwsh
+        run: |
+          & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo '/define:BRIDGE,DIRECT,PICKUP' /r:System.Security.dll /platform:x64 /out:HeypointV5.exe ConnectorV2.cs ConnectorV3.cs ConnectorV4.cs ConnectorV5.cs
+          if ($LASTEXITCODE -ne 0) {exit 1}
+          .\HeypointV5.exe --test

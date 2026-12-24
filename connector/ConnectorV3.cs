@@ -173,6 +173,7 @@ internal static partial class ConnectorV2
             try { if(session!=0) logout(session); } finally { cleanup(); }
         }
     }
+#if !PICKUP
     static int Main(string[] args){
 #if DIRECT
         if(args.Length==1 && args[0]=="--test") return TestDirect();
@@ -202,6 +203,7 @@ internal static partial class ConnectorV2
             if(!Console.IsInputRedirected) Console.ReadLine();
         }
     }
+#endif
 #if !DIRECT
     static int TestBridge(){
         int calls=0;

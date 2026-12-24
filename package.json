@@ -7,6 +7,6 @@
   "scripts": {
     "build": "node --check server.mjs && node build.mjs",
     "start": "node server.mjs",
-    "test": "node test.mjs && node bridge.test.mjs && node direct.test.mjs"
+    "test": "node test.mjs && node bridge.test.mjs && node direct.test.mjs && node pickup.test.mjs"
   }
 }
